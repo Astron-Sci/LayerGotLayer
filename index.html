@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no">
+<title>层了个层 · 局部解剖层次消除</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#f5f0e8;--panel:#ffffff;--bdr:#e0d6c8;--accent:#3aa06a;--dim:#2a8050;
+ --warn:#d09030;--danger:#d04040;--text:#2a2a2a;--dim2:#9a8a7a;--gold:#c09830;
+ --shadow:0 4px 20px rgba(0,0,0,0.08);--shadow-lg:0 8px 40px rgba(0,0,0,0.15)}
+body{background:linear-gradient(135deg,#f5f0e8 0%,#efe8dc 100%);color:var(--text);font-family:'Courier New',monospace;
+ min-height:100vh;display:flex;justify-content:center;align-items:center;touch-action:none;-webkit-user-select:none;user-select:none;font-size:18px}
+.wrap{position:relative;width:100%;max-width:480px;max-height:100vh;overflow:hidden;border-radius:16px;box-shadow:var(--shadow-lg)}
+#main{width:100%;min-height:100vh;max-height:100vh;overflow-y:auto;padding:12px;display:flex;flex-direction:column;background:var(--bg)}
+::-webkit-scrollbar{width:3px}
+::-webkit-scrollbar-thumb{background:var(--bdr);border-radius:2px}
+
+/* Status bar */
+.stb{display:flex;justify-content:space-between;padding:14px 20px;font-size:20px;background:linear-gradient(135deg,#ffffff,#f8f4ee);border-radius:14px;margin:4px;flex-shrink:0;box-shadow:0 2px 8px rgba(0,0,0,0.06);border:1px solid var(--bdr)}
+
+/* Buttons */
+.btn{font-family:'Courier New';font-size:20px;background:linear-gradient(135deg,#3aa06a,#2a8050);color:#fff;border:none;border-radius:12px;padding:14px 28px;cursor:pointer;margin:6px;transition:all .2s;touch-action:manipulation;width:auto;box-shadow:0 4px 12px rgba(42,128,80,0.3);font-weight:bold}
+.btn:active{transform:scale(0.95);box-shadow:0 2px 6px rgba(42,128,80,0.2)}
+.btn.lg{font-size:28px;padding:20px 48px}
+.btn.ghost{background:transparent;color:var(--accent);border:2px solid var(--accent);box-shadow:none}
+.btn.ghost:active{background:var(--accent);color:#fff}
+
+/* Grid */
+.sections{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:8px}
+.section{background:var(--panel);border-radius:12px;padding:8px;min-height:260px;box-shadow:0 2px 8px rgba(0,0,0,0.06);border:1px solid var(--bdr);transition:all .3s}
+.section .title{font-size:16px;color:var(--accent);text-align:center;padding:8px;font-weight:bold;letter-spacing:1px}
+.stack{display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;min-height:240px}
+
+/* Cards */
+.card{
+ background:linear-gradient(180deg,#ffffff,#f8f4ee);border:2px solid var(--bdr);border-radius:10px;
+ padding:8px 10px;font-size:15px;text-align:center;width:100%;cursor:pointer;
+ transition:all .2s ease;min-height:40px;display:flex;align-items:center;justify-content:center;
+ line-height:1.2;box-shadow:0 1px 3px rgba(0,0,0,0.04);position:relative;overflow:hidden
+}
+.card.clickable{border-color:var(--accent);background:linear-gradient(180deg,#e8f5ee,#d8ede2);box-shadow:0 2px 8px rgba(58,160,106,0.2);animation:pulse 2s infinite}
+.card.clickable:active{transform:scale(0.95);background:linear-gradient(180deg,#3aa06a,#2a8050);color:#fff;border-color:var(--gold)}
+.card.blocked{opacity:0.45;border-color:#e0d8cc;color:#bbb;cursor:default;background:linear-gradient(180deg,#f8f4ee,#f0ece4);box-shadow:none}
+.card.matched{opacity:0;cursor:default;border-color:transparent;background:transparent;box-shadow:none;animation:fadeSlide .5s ease forwards}
+@keyframes pulse{0%,100%{box-shadow:0 2px 8px rgba(58,160,106,0.2)}50%{box-shadow:0 2px 16px rgba(58,160,106,0.4)}}
+@keyframes fadeSlide{0%{opacity:0.3;transform:translateY(0)}100%{opacity:0;transform:translateY(-10px)}}
+
+/* Category tags */
+.category-tag{font-size:12px;padding:2px 8px;border-radius:12px;margin-left:6px;white-space:nowrap}
+.tag-皮肤{background:#f0e0c0;color:#8a5010}
+.tag-筋膜{background:#d0e0f0;color:#2060a0}
+.tag-肌肉{background:#f0d0e0;color:#a03060}
+.tag-骨骼{background:#e8e8c0;color:#808020}
+.tag-深层{background:#d0f0d0;color:#208030}
+
+/* Slot bar */
+.slot-bar{display:flex;gap:6px;padding:10px;justify-content:center;flex-shrink:0;min-height:52px;background:linear-gradient(180deg,#ffffff,#f8f4ee);border-radius:14px;margin:4px;border:1px solid var(--bdr);box-shadow:0 2px 8px rgba(0,0,0,0.04)}
+.slot{
+ width:56px;height:50px;border:2px dashed #ddd;border-radius:10px;
+ font-size:10px;text-align:center;display:flex;align-items:center;justify-content:center;
+ background:rgba(0,0,0,0.02);transition:all .3s;line-height:1.1;flex-direction:column
+}
+.slot.filled{border-style:solid;border-color:var(--warn);background:linear-gradient(180deg,#fff8e8,#faf5e8);animation:slotIn .3s ease}
+.slot.danger{border-color:var(--danger);background:linear-gradient(180deg,#fce8e8,#f8dcdc);animation:shake .4s}
+.slot .tag{font-size:9px;padding:2px 6px;border-radius:6px;margin-top:2px}
+@keyframes slotIn{0%{transform:scale(0.8);opacity:0}100%{transform:scale(1);opacity:1}}
+@keyframes shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-5px)}40%{transform:translateX(5px)}60%{transform:translateX(-4px)}80%{transform:translateX(4px)}}
+
+/* Overlays */
+.overlay{
+ position:absolute;top:0;left:0;width:100%;height:100%;
+ display:flex;flex-direction:column;justify-content:center;align-items:center;
+ background:linear-gradient(180deg,rgba(245,240,232,0.97),rgba(239,232,220,0.97));
+ z-index:100;padding:20px;text-align:center;animation:fadeIn .4s ease
+}
+@keyframes fadeIn{0%{opacity:0}100%{opacity:1}}
+
+/* Splash animation */
+.splash{font-size:72px;animation:bounce 1.5s ease infinite;margin-bottom:12px}
+@keyframes bounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-12px)}}
+
+/* Level badges */
+.lv-badge{display:inline-block;background:linear-gradient(135deg,#3aa06a,#2a8050);color:#fff;padding:4px 16px;border-radius:20px;font-size:14px;font-weight:bold;margin:8px 0}
+
+/* Match popup */
+.match-popup{position:fixed;pointer-events:none;font-size:30px;font-weight:bold;color:var(--accent);animation:floatUp 1s ease forwards;z-index:200}
+@keyframes floatUp{0%{opacity:1;transform:translateY(0)}100%{opacity:0;transform:translateY(-60px)}}
+
+/* Selection indicator */
+.section.selected{border-color:var(--accent);box-shadow:0 0 0 3px rgba(58,160,106,0.15)}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="main"></div></div>
+<script>
+const M=document.getElementById('main');
+
+const ALL_REGIONS = [
+ {name:'腹前外侧壁', icon:'🫃', layers:[
+   {n:'皮肤',c:'皮肤'},{n:'浅筋膜(Camper)',c:'筋膜'},{n:'浅筋膜(Scarpa)',c:'筋膜'},
+   {n:'腹外斜肌',c:'肌肉'},{n:'腹内斜肌',c:'肌肉'},{n:'腹横肌',c:'肌肉'},
+   {n:'腹横筋膜',c:'筋膜'},{n:'腹膜外脂肪',c:'深层'},{n:'壁腹膜',c:'深层'}]},
+ {name:'颅顶(Scalp)', icon:'💀', layers:[
+   {n:'皮肤',c:'皮肤'},{n:'浅筋膜',c:'筋膜'},{n:'帽状腱膜(Aponeurosis)',c:'肌肉'},
+   {n:'腱膜下疏松组织',c:'深层'},{n:'颅骨外膜(Periosteum)',c:'筋膜'},{n:'颅骨',c:'骨骼'}]},
+ {name:'大腿前侧', icon:'🦵', layers:[
+   {n:'皮肤',c:'皮肤'},{n:'浅筋膜',c:'筋膜'},{n:'阔筋膜',c:'筋膜'},
+   {n:'缝匠肌',c:'肌肉'},{n:'股直肌',c:'肌肉'},{n:'股中间肌',c:'肌肉'},{n:'股骨',c:'骨骼'}]},
+ {name:'胸壁前侧', icon:'🫀', layers:[
+   {n:'皮肤',c:'皮肤'},{n:'浅筋膜',c:'筋膜'},{n:'胸固有筋膜',c:'筋膜'},
+   {n:'胸大肌',c:'肌肉'},{n:'胸小肌',c:'肌肉'},{n:'肋间外肌',c:'肌肉'},
+   {n:'肋间内肌',c:'肌肉'},{n:'肋间最内肌',c:'肌肉'},{n:'胸内筋膜',c:'筋膜'},{n:'壁胸膜',c:'深层'}]},
+ {name:'前臂前侧', icon:'💪', layers:[
+   {n:'皮肤',c:'皮肤'},{n:'浅筋膜',c:'筋膜'},{n:'前臂筋膜',c:'筋膜'},
+   {n:'肱桡肌',c:'肌肉'},{n:'旋前圆肌',c:'肌肉'},{n:'桡侧腕屈肌',c:'肌肉'},
+   {n:'掌长肌',c:'肌肉'},{n:'尺侧腕屈肌',c:'肌肉'},{n:'指浅屈肌',c:'肌肉'},
+   {n:'指深屈肌',c:'肌肉'},{n:'旋前方肌',c:'肌肉'},{n:'桡骨/尺骨',c:'骨骼'}]},
+ {name:'小腿后侧', icon:'🦵', layers:[
+   {n:'皮肤',c:'皮肤'},{n:'浅筋膜',c:'筋膜'},{n:'小腿筋膜',c:'筋膜'},
+   {n:'腓肠肌',c:'肌肉'},{n:'比目鱼肌',c:'肌肉'},{n:'腘肌',c:'肌肉'},
+   {n:'胫骨后肌',c:'肌肉'},{n:'趾长屈肌',c:'肌肉'},{n:'拇长屈肌',c:'肌肉'},{n:'胫骨/腓骨',c:'骨骼'}]},
+ {name:'臀部(Gluteal)', icon:'🍑', layers:[
+   {n:'皮肤',c:'皮肤'},{n:'浅筋膜',c:'筋膜'},{n:'臀筋膜',c:'筋膜'},
+   {n:'臀大肌',c:'肌肉'},{n:'臀中肌',c:'肌肉'},{n:'臀小肌',c:'肌肉'},
+   {n:'梨状肌',c:'肌肉'},{n:'坐骨神经',c:'深层'},{n:'髋关节囊',c:'深层'}]},
+ {name:'颈部前侧', icon:'🦒', layers:[
+   {n:'皮肤',c:'皮肤'},{n:'浅筋膜(颈阔肌)',c:'筋膜'},{n:'颈深筋膜浅层',c:'筋膜'},
+   {n:'胸锁乳突肌',c:'肌肉'},{n:'舌骨下肌群',c:'肌肉'},{n:'甲状腺/喉',c:'深层'},
+   {n:'气管前筋膜',c:'筋膜'},{n:'颈动脉鞘',c:'深层'},{n:'椎前筋膜',c:'筋膜'},{n:'颈椎',c:'骨骼'}]},
+ {name:'手掌(Palm)', icon:'✋', layers:[
+   {n:'皮肤',c:'皮肤'},{n:'浅筋膜',c:'筋膜'},{n:'掌腱膜',c:'筋膜'},
+   {n:'掌短肌',c:'肌肉'},{n:'小鱼际肌',c:'肌肉'},{n:'指屈肌腱',c:'深层'},
+   {n:'蚓状肌',c:'肌肉'},{n:'骨间肌',c:'肌肉'},{n:'掌骨',c:'骨骼'}]},
+];
+
+const LEVELS = [
+ {name:'第1关', full:'初入解剖', diff:'简单', regionCount:3, slotSize:7, easy:true, pool:[0,1,2,3,5,8]},
+ {name:'第2关', full:'层层剥开', diff:'困难', regionCount:4, slotSize:6, easy:false, pool:[0,1,2,3,4,5,6,7,8]},
+ {name:'第3关', full:'解剖地狱', diff:'地狱', regionCount:5, slotSize:5, easy:false, pool:[0,1,2,3,4,5,6,7,8]},
+];
+
+const S={phase:'intro', level:0, stacks:[], slot:[], matchedCount:0, totalCards:0, clearedCards:0, showIntro:false};
+
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function pickN(n,a){const r=[...a];const out=[];for(let i=0;i<n&&r.length;i++){const idx=Math.floor(Math.random()*r.length);out.push(r.splice(idx,1)[0])}return out}
+
+function initGame(lvIdx){
+ S.level = lvIdx; const lv = LEVELS[lvIdx];
+ const pool = lv.pool.map(i=>ALL_REGIONS[i]);
+ const chosen = pickN(lv.regionCount, shuffle(pool));
+ let stacks = chosen.map(r=>({name:r.name, icon:r.icon, layers:r.layers.map((l,i)=>({n:l.n,c:l.c,matched:false}))}));
+ if(!lv.easy) stacks.forEach(s=>{const m=s.layers.filter(l=>l.c==='肌肉'||l.c==='筋膜');if(m.length>2){const d=m[Math.floor(Math.random()*m.length)];const idx=s.layers.indexOf(d);if(idx>0&&idx<s.layers.length-1)s.layers.splice(idx,0,{n:d.n+'(复)',c:d.c,matched:false})}});
+ if(lvIdx===2) stacks.forEach(s=>{const e=s.layers.filter(l=>l.c==='肌肉'||l.c==='筋膜');if(e.length>1){const d=e[Math.floor(Math.random()*e.length)];const idx=s.layers.indexOf(d);if(idx>0&&idx<s.layers.length-1)s.layers.splice(idx+1,0,{n:d.n+'(复)',c:d.c,matched:false})}});
+ S.stacks = stacks; S.slot = new Array(lv.slotSize).fill(null);
+ S.matchedCount = 0; S.clearedCards = 0;
+ S.totalCards = stacks.reduce((sum,s)=>sum+s.layers.length, 0);
+ S.phase = 'play'; render();
+}
+
+function showMatchPopup(){
+ const p = document.createElement('div');
+ p.className = 'match-popup'; p.textContent = '✦ 消除一组! ✦';
+ p.style.left = Math.random()*60+20+'%'; p.style.top = '40%';
+ document.querySelector('.wrap').appendChild(p);
+ setTimeout(()=>p.remove(), 1000);
+}
+
+function render(){
+ if(S.phase==='intro'){
+   M.innerHTML=`<div class="overlay">
+     <div class="splash">🧬</div>
+     <div style="font-size:52px;color:var(--accent);font-weight:bold;letter-spacing:4px;text-shadow:0 2px 10px rgba(58,160,106,0.2);margin:6px 0">层了个层</div>
+     <div style="font-size:22px;color:var(--warn);margin:6px 0;letter-spacing:2px">✦ 局部解剖 · 层次消除 ✦</div>
+     <div style="font-size:18px;color:var(--dim2);line-height:2.2;max-width:380px;margin:16px 0;background:rgba(255,255,255,0.5);padding:16px 24px;border-radius:16px">
+       从外到内，逐层剥开<br>解剖结构的天然层次<br><br>
+       <span style="color:var(--danger)">⚠️ 第2关开始难度剧增</span><br>
+       <span style="color:var(--accent)">通关第1关→解锁下一关</span>
+     </div>
+     <button class="btn lg" onclick="initGame(0)" style="animation:float 3s infinite">▶ 开始剥层</button>
+     <div style="margin-top:16px;font-size:16px;color:var(--dim2);letter-spacing:1px">—— 10个解剖区域 · 3个难度关卡 ——</div>
+   </div>`;
+   return;
+ }
+ if(S.phase==='win'){
+   const lv=LEVELS[S.level];
+   M.innerHTML=`<div class="overlay">
+     <div style="font-size:90px;margin:12px;animation:bounce 1s ease">${S.level===2?'🤯':'🧠'}</div>
+     <div style="font-size:34px;color:var(--gold);font-weight:bold;text-shadow:0 2px 8px rgba(192,152,48,0.3)">${S.level===2?'不可能！地狱关通关？！':'解剖层次全部剥开！'}</div>
+     <div class="lv-badge">${lv.name} ${lv.full}</div>
+     <div style="font-size:18px;color:var(--dim2);margin:10px">消除${S.matchedCount}组</div>
+     <div style="margin-top:16px">
+       ${S.level<LEVELS.length-1
+         ? `<button class="btn lg" onclick="initGame(${S.level+1})">🚀 挑战${LEVELS[S.level+1].name} ${LEVELS[S.level+1].full}</button><br><button class="btn ghost" onclick="initGame(0)">↺ 重玩第1关</button>`
+         : `<button class="btn lg" onclick="S.phase='intro';render()" style="animation:float 2s infinite">🏆 通关！再来一次</button>`
+       }
+     </div>
+   </div>`;
+   return;
+ }
+ if(S.phase==='over'){
+   const lv=LEVELS[S.level];
+   const pct = Math.round(S.matchedCount/(S.totalCards/3)*100)||0;
+   M.innerHTML=`<div class="overlay">
+     <div style="font-size:80px;margin:12px;animation:shake 0.6s">💀</div>
+     <div style="font-size:32px;color:var(--danger);font-weight:bold">解剖中断！</div>
+     <div class="lv-badge" style="background:linear-gradient(135deg,var(--danger),#b03030)">${lv.name} ${lv.full}</div>
+     <div style="font-size:18px;color:var(--dim2);margin:12px;line-height:2">
+       已消除 <span style="color:var(--accent);font-weight:bold">${S.matchedCount}组</span><br>
+       剩余 <span style="color:var(--warn);font-weight:bold">${S.totalCards-S.clearedCards}层</span> 未剥 · 进度 ${pct}%
+     </div>
+     <div style="margin-top:14px">
+       <button class="btn lg" onclick="initGame(${S.level})">↺ 再来一次</button><br>
+       <button class="btn ghost" onclick="S.phase='intro';render()">🏠 返回首页</button>
+     </div>
+   </div>`;
+   return;
+ }
+ // PLAY
+ const lv=LEVELS[S.level];
+ const stb = `<div class="stb">
+   <span><span class="lv-badge" style="padding:2px 12px;font-size:16px;margin:0">${lv.name}</span> <span style="color:var(--dim2);font-size:14px">${lv.full}</span></span>
+   <span style="display:flex;gap:8px;align-items:center">
+     <span style="color:var(--accent)">🧹${S.matchedCount}</span>
+     <span style="color:var(--warn)">📦${S.slot.filter(s=>s).length}/${lv.slotSize}</span>
+   </span>
+ </div>`;
+ let html='';
+ for(let si=0;si<S.stacks.length;si++){
+   const st=S.stacks[si];
+   const cards=st.layers.map((l,li)=>{
+     if(l.matched) return '<div class="card matched"></div>';
+     const isTop=st.layers.slice(li+1).every(l2=>l2.matched);
+     const cls=isTop?'card clickable':'card blocked';
+     const tag=`<span class="category-tag tag-${l.c}">${l.c}</span>`;
+     return `<div class="${cls}" ${isTop?`onclick="clickCard(${si},${li})"`:''}>${l.n}${tag}</div>`;
+   }).join('');
+   html+=`<div class="section"><div class="title">${st.icon} ${st.name}</div><div class="stack">${cards}</div></div>`;
+ }
+ const slotHtml=S.slot.map((s,i)=>{
+   const danger=!s&&S.slot.filter(x=>x).length>=lv.slotSize-1?'danger':'';
+   if(s) return `<div class="slot filled"><b>${s.n.slice(0,4)}</b><span class="tag" style="background:var(--bdr);padding:1px 6px;border-radius:8px;font-size:8px">${s.c}</span></div>`;
+   return `<div class="slot ${danger}"></div>`;
+ }).join('');
+ M.innerHTML=`${stb}<div class="sections">${html}</div><div class="slot-bar">${slotHtml}</div><div style="text-align:center;font-size:16px;color:var(--dim2);padding:8px;flex-shrink:0;letter-spacing:1px">✦ 点击最外层卡片 · 3张同类消除 ✦</div>`;
+}
+
+function clickCard(si,li){
+ const st=S.stacks[si];const l=st.layers[li];
+ if(l.matched||!st.layers.slice(li+1).every(l2=>l2.matched)) return;
+ l.matched=true;S.clearedCards++;
+ const lv=LEVELS[S.level];
+ const ei=S.slot.findIndex(s=>s===null);
+ if(ei===-1){S.phase='over';render();return;}
+ S.slot[ei]={n:l.n,c:l.c};
+ const counts={};S.slot.forEach(s=>{if(s)counts[s.c]=(counts[s.c]||0)+1;});
+ for(const[cat,cnt]of Object.entries(counts)){
+   if(cnt>=3){
+     let rm=0;for(let i=0;i<S.slot.length&&rm<3;i++){if(S.slot[i]&&S.slot[i].c===cat){S.slot[i]=null;rm++;}}
+     S.matchedCount++;showMatchPopup();
+     S.slot=S.slot.filter(s=>s!==null);while(S.slot.length<lv.slotSize)S.slot.push(null);
+     break;
+   }
+ }
+ if(S.clearedCards>=S.totalCards){S.phase='win';}
+ render();
+}
+render();
+</script>
+</body>
+</html>
